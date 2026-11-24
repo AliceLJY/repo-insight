@@ -273,6 +273,14 @@ allowed-tools: Read, Grep, Glob, Bash, WebFetch, WebSearch, AskUserQuestion, Age
 - 综合回答探索问题，识别跨模块设计模式
 - 写入 `drafts/07-cross-validation.md`
 
+**7.4 隐私与外传必查（所有会装到 Alice 机器上跑的项目，不管分析焦点是什么）**：
+- 主 agent 亲自回源码查，不拿文档的说法顶替：`git grep -n -iE "telemetry|analytics|posthog|sentry|otel|segment|mixpanel|ingest\."`，再看开关默认值（`withDefault(true)` 这类）
+- 查它会不会读**别的工具**的登录或配置文件（`~/.codex`、`~/.claude.json`、`~/.config/*`、钥匙串），读了哪些字段、发往哪里
+- 见到"已哈希"先查有没有加盐：无盐哈希账号 ID 只是假名化，不是匿名化
+- 引用遥测地址或 key 时用 `<REDACTED>`，项目公开 key 也一样（避免触发凭证扫描）
+- 结论进主报告「结论先行」：默认外传什么、关联到哪些账号、怎么关；查完没有也写一句"已查，未发现"
+- 起因：2026-11-24 T3 Code 漏报。子 agent 只按文档写了"不含 prompt"，没人回源码核对，实际会读 Codex/Claude 账号 ID，无盐哈希后上报（RecallNest case `c923b958`）
+
 ### 阶段 8: 融合输出
 
 1. 提炼架构洞察和系统性设计哲学
