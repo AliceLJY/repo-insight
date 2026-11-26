@@ -15,8 +15,10 @@ AI 编码助手技能，用于开源项目深度架构分析。不止于"用了�
 **npx（推荐）**
 
 ```bash
-npx skills add AliceLJY/repo-insight
+npx skills add AliceLJY/repo-insight -g -a claude-code
 ```
+
+`-g` 装到用户级（`~/.claude/skills/repo-insight`），`-a claude-code` 只装给 Claude Code（用 Codex 就写 `-a codex`）。不加 `-g` 时 `skills` 按项目级安装，也就是装进**当前目录**（在那里建 `.claude/skills/`、`.agents/skills/` 和 `skills-lock.json`），技能只在这个文件夹里生效；不加 `-a` 会链接进它检测到的 agent（或你上次选过的）。在交互式终端里它还可能问你选范围和 agent。
 
 **手动安装（Git Clone + 软链接）**
 
@@ -25,10 +27,12 @@ npx skills add AliceLJY/repo-insight
 ```bash
 # macOS / Linux
 git clone https://github.com/AliceLJY/repo-insight.git ~/repo-insight
+mkdir -p ~/.claude/skills    # 这个目录还不存在时，ln 会报 "No such file or directory"
 ln -s ~/repo-insight/skills/repo-insight ~/.claude/skills/repo-insight
 
 # Windows（junction，无需管理员权限）
 git clone https://github.com/AliceLJY/repo-insight.git %USERPROFILE%\repo-insight
+if not exist %USERPROFILE%\.claude\skills mkdir %USERPROFILE%\.claude\skills
 mklink /J %USERPROFILE%\.claude\skills\repo-insight %USERPROFILE%\repo-insight\skills\repo-insight
 ```
 

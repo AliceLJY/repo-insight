@@ -17,8 +17,10 @@ Compatible with [Claude Code](https://claude.ai/claude-code), [Codex](https://gi
 **npx (Recommended)**
 
 ```bash
-npx skills add AliceLJY/repo-insight
+npx skills add AliceLJY/repo-insight -g -a claude-code
 ```
+
+`-g` installs for your user (`~/.claude/skills/repo-insight`) and `-a claude-code` limits it to Claude Code (use `-a codex` for Codex). Without `-g`, `skills` installs at project level, i.e. into the **current directory** (it creates `.claude/skills/`, `.agents/skills/` and `skills-lock.json` there), so the skill only works in that folder; without `-a` it links into the agents it detects (or the ones you picked last time). In an interactive terminal it may also ask you to choose scope and agents.
 
 **Manual (Git Clone + Symlink)**
 
@@ -27,10 +29,12 @@ The skill lives in a nested `skills/repo-insight/` directory, so clone the repo 
 ```bash
 # macOS / Linux
 git clone https://github.com/AliceLJY/repo-insight.git ~/repo-insight
+mkdir -p ~/.claude/skills    # ln fails with "No such file or directory" if this folder doesn't exist yet
 ln -s ~/repo-insight/skills/repo-insight ~/.claude/skills/repo-insight
 
 # Windows (junction, no admin required)
 git clone https://github.com/AliceLJY/repo-insight.git %USERPROFILE%\repo-insight
+if not exist %USERPROFILE%\.claude\skills mkdir %USERPROFILE%\.claude\skills
 mklink /J %USERPROFILE%\.claude\skills\repo-insight %USERPROFILE%\repo-insight\skills\repo-insight
 ```
 
