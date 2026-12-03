@@ -6,7 +6,6 @@ import { test } from "node:test";
 import {
   MODULE_GUIDE_PATH,
   SKILL_PATH,
-  failing,
   readRepoFile,
 } from "./helpers.mjs";
 
@@ -70,11 +69,21 @@ test("subagent 模板与 analysis-guide 里没有要求动态执行外来仓库�
   }
 });
 
-test("主 SKILL.md 里除「临床意义」那一段外，没有未经授权的动态执行要求（防新增）", () => {
-  const offending = ungatedExecution(readRepoFile(SKILL_PATH)).filter(
-    (p) => !p.startsWith("**输出纪律**"),
-  );
-  assert.deepEqual(offending, []);
+test("主 SKILL.md 里没有未经授权的动态执行要求（防新增）", () => {
+  assert.deepEqual(ungatedExecution(readRepoFile(SKILL_PATH)), []);
+});
+
+test("核心原则 0 的发布产物验证默认只读；要打包或安装实测就写明授权、隔离与 --ignore-scripts", () => {
+  const para = readRepoFile(SKILL_PATH)
+    .split(/\n\s*\n/u)
+    .find((p) => p.trim().startsWith("**输出纪律**"));
+  assert.ok(para, "找不到「输出纪律」那一段");
+  assert.match(para, /发布产物/u);
+  assert.match(para, /默认只读/u);
+  assert.match(para, /用户明确授权/u);
+  assert.match(para, /隔离环境/u);
+  assert.match(para, /--ignore-scripts/u);
+  assert.doesNotMatch(para, /npm pack 实装测试/u);
 });
 
 test("阶段 7.4 隐私必查只用只读的 git grep，不跑目标仓库代码", () => {
@@ -86,15 +95,3 @@ test("阶段 7.4 隐私必查只用只读的 git grep，不跑目标仓库代码
   assert.match(section, /`git grep -n -iE /u);
   assert.deepEqual(ungatedExecution(section), []);
 });
-
-failing(
-  "核心原则 0 要求「验证要覆盖发布产物（npm pack 实装测试）」，没提先取得用户授权、没提隔离环境，与安全契约打架",
-  () => {
-    const offending = ungatedExecution(readRepoFile(SKILL_PATH));
-    assert.deepEqual(
-      offending.map((p) => p.slice(0, 40)),
-      [],
-      "这一段要求装包实测外来项目的发布产物，没挂授权与隔离的闸门",
-    );
-  },
-);

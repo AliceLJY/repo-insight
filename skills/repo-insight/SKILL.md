@@ -31,7 +31,7 @@ allowed-tools: Read, Grep, Glob, Bash, WebFetch, WebSearch, AskUserQuestion, Age
 - **完整读 issues/PR 列表**——外部 issue 是金子级临床信号，真实病人的主诉优先于一切假想优化
 - 回答三个临床问题：①临床终点是什么（作者自用 / 作品集叙事 / 生态采用）②真实用户是谁、有几个 ③瓶颈在代码还是在 discovery / 生态错位
 
-**输出纪律**：改进建议按"对真实用户的真实获益"排序，不按工程完美度；"竞品都这么做"不构成临床理由；为不存在的用户做的完善 = 统计学修饰，必须明说；验证要覆盖**发布产物**（npm pack 实装测试），源码审计看不见打包病。
+**输出纪律**：改进建议按"对真实用户的真实获益"排序，不按工程完美度；"竞品都这么做"不构成临床理由；为不存在的用户做的完善 = 统计学修饰，必须明说；验证要覆盖**发布产物**，源码审计看不见打包病——默认只读核对：读 `package.json` 的 `files` / `main` / `exports` / `bin` 与 `.npmignore`，再到 unpkg 或 jsDelivr 上浏览已发布版本的文件清单，对照源码看缺了什么、多了什么、有没有写死打包机路径。要亲自打包或装起来实测属于动态执行：必须先取得用户明确授权，在隔离环境中进行，并加 `--ignore-scripts`（打包与安装都会触发对方写的生命周期脚本）。
 
 案例：babel-memory 2026-06-11——9 项"深度审计"发现全是工程视角，唯一真实外部用户报的 P0 级 bug（发布产物内联依赖+硬编码打包机路径，核心功能在外部全平台静默失效）躺在 issue 列表里 5 天没被审计发现。
 
@@ -152,7 +152,8 @@ allowed-tools: Read, Grep, Glob, Bash, WebFetch, WebSearch, AskUserQuestion, Age
 1. 解析用户输入（支持 `owner/repo`、GitHub/GitLab/Gitee URL、本地路径）
 2. 创建工作区：`~/repo-analyses/${REPO_NAME}-{YYYYMMDD}/` 作为 `$WORK_DIR`
 3. 非本地路径则 `git clone --filter=blob:none` 到 `~/.cache/repo-insight/${REPO_NAME}/`（blobless：提交历史完整、文件内容按需拉，体积基本等于浅克隆加一份提交历史。浅克隆下 `git log -- <路径>` 永远返回 HEAD，第 5 步的「最后一次改代码」会静默给出错误日期——2026-09-27 AutoAgent 实测：浅克隆答 2025-10-16，真值 2025-02-28）——**不要 clone 进 `$WORK_DIR`**。工作区只放分析产物（报告 + drafts），源码缓存与产物分离：成果库可能被用户放进同步盘，几百 MB 的源码缓存混进去会污染同步流量；分析结束后缓存可随时清理而不伤报告
-   **缓存目录已存在时，不删目录、不 reset**：先 `git -C ~/.cache/repo-insight/${REPO_NAME} pull --ff-only`；失败（浅克隆接不上、上游改写了历史）就 clone 到新目录 `~/.cache/repo-insight/${REPO_NAME}-$(date +%Y%m%d)/`，旧目录收工时 `mv` 进 `~/.Trash/`。出处：07-12 写过「先删旧缓存再 clone」，09-18 写过「fetch 后强制 reset 到远端」，两次都被 makoto 判为破坏性命令——都没伤到东西，病根是「目录已存在怎么刷新」这一步没有写法，每次临场发明
+   **缓存目录已存在时，不删目录、不 reset**：先 `git -C ~/.cache/repo-insight/${REPO_NAME} pull --ff-only`；失败（浅克隆接不上、上游改写了历史）就 clone 到新目录 `~/.cache/repo-insight/${REPO_NAME}-$(date +%Y%m%d)/`（这个目录当天已经有了就在末尾再加 `-2`、`-3`），旧目录收工时 `mkdir -p ~/.Trash && mv <旧目录> ~/.Trash/`（回收站目录不存在时直接 `mv` 会把旧缓存改名成 `~/.Trash` 本身）。
+   **刷新之前先核对缓存是不是同一个仓库**：缓存目录只按仓库名起名，同名的 fork、同名的无关仓库都会落到同一个目录。用 `git -C ~/.cache/repo-insight/${REPO_NAME} remote get-url origin` 取缓存的来源地址，和本次要分析的地址比（去掉协议、末尾的 `.git` 与斜杠，只比「主机/owner/仓库名」，不区分大小写）。不是同一个仓库就不要刷新，另 clone 到 `~/.cache/repo-insight/${REPO_NAME}--${OWNER}/`，原缓存不动；报告开头写明这次实际分析的 owner/repo 和缓存路径。出处：2026-12-03 实测，先分析上游再分析同名 fork，刷新照样成功，分析的其实是上游的代码，没有任何提示。出处：07-12 写过「先删旧缓存再 clone」，09-18 写过「fetch 后强制 reset 到远端」，两次都被 makoto 判为破坏性命令——都没伤到东西，病根是「目录已存在怎么刷新」这一步没有写法，每次临场发明
 4. 获取元数据（Star、Fork、贡献者、最近提交活跃度）
 5. **项目寿命体检（硬判据，先于任何代码阅读）**——「最近活跃度」会给出反向信号，必须配 `created_at` 一起读：
 
@@ -341,6 +342,8 @@ allowed-tools: Read, Grep, Glob, Bash, WebFetch, WebSearch, AskUserQuestion, Age
 3. **三维防御审计**：引入破坏性语义（invalidate/delete/supersede）前检查三个维度——跨路径一致性（grep 所有调用点）、LLM 输出防御（字段缺失/非法时怎样）、旧代码毒化（现有 fallback 在新语义下是否变危险）。
 4. **时间压力测试**：不只问"跑一次对不对"，问"跑 N 次后怎样"——1x 基本正确性、3x 初始副作用、10x top-K 拥挤/去重干扰/索引膨胀。
 5. **证据基对比**：每个判断必须有三要素——前置状态、触发操作、预期 vs 实际。"他们处理得更好"不算发现；"DB 10K 条 + 模糊查询时，他们分层检索 45ms 8/10 相关 vs 我们扁平检索 120ms 5/10 相关"才算。
+
+上面的压力推演与对比数字，默认来自读代码推演或对方公开的基准数据。要亲自把参考项目跑起来量，属于动态执行：先取得用户明确授权，并在隔离环境中进行。
 
 ## 反模式（所有分析模式通用）
 

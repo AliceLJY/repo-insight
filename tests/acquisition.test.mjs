@@ -10,7 +10,6 @@ import {
   SKILL_PATH,
   acquisitionCommands,
   addCommit,
-  failing,
   git,
   makeTempDir,
   makeUpstream,
@@ -22,17 +21,22 @@ const skill = readRepoFile(SKILL_PATH);
 
 /**
  * 照 SKILL.md 阶段 1 第 3 步原文执行：缓存不存在就 clone；
- * 存在就先跑刷新命令，失败则 clone 到带日期的新目录。返回 bash 结果。
+ * 存在就先核对缓存的来源地址是不是本次要分析的仓库，不是就另 clone 到带 owner 的目录；
+ * 是同一个仓库才跑刷新命令，失败则 clone 到带日期的新目录。返回 bash 结果。
  */
-function acquire({ home, url, repoName }) {
-  const { clone, refresh, fallback } = acquisitionCommands();
+function acquire({ home, url, repoName, owner = "someone" }) {
+  const { clone, refresh, fallback, origin, otherRepo } = acquisitionCommands();
   const script = `
 set -u
 REPO_NAME=${JSON.stringify(repoName)}
+OWNER=${JSON.stringify(owner)}
 URL=${JSON.stringify(url)}
+norm() { printf '%s' "$1" | sed -E 's#^[a-z+]+://##; s#\\.git$##; s#/+$##' | tr '[:upper:]' '[:lower:]'; }
 mkdir -p ~/.cache/repo-insight
 if [ -d ~/.cache/repo-insight/\${REPO_NAME} ]; then
-  if ${refresh} >/dev/null 2>&1; then echo "refreshed"
+  if [ "$(norm "$(${origin})")" != "$(norm "$URL")" ]; then
+    ${clone} -q "$URL" ${otherRepo} && echo "other-repo:$(basename ${otherRepo})"
+  elif ${refresh} >/dev/null 2>&1; then echo "refreshed"
   else ${clone} -q "$URL" ${fallback} && echo "fallback:$(basename ${fallback})"
   fi
 else
@@ -110,47 +114,51 @@ test("缓存已存在、上游改写了历史：旧缓存原样保留（不删�
 
 // ---- 疑似 bug ----
 
-failing(
-  "缓存只按仓库名分目录：先分析 upstream/demo，再分析 fork/demo，刷新命令照样成功，分析的其实是 upstream 的代码",
-  (t) => {
-    const home = makeTempDir(t);
-    const upstream = makeUpstream(t, home, HISTORY, "demo");
-    assert.equal(acquire({ home, url: upstream.url, repoName: "demo" }).status, 0);
+test("同名 fork 不会沿用上游的缓存：来源地址对不上就另 clone 到带 owner 的目录，原缓存不动", (t) => {
+  const home = makeTempDir(t);
+  const upstream = makeUpstream(t, home, HISTORY, "demo");
+  assert.equal(acquire({ home, url: upstream.url, repoName: "demo", owner: "upstream" }).status, 0);
+  const dir = cacheDir(home, "demo");
+  const before = head(dir, home);
 
-    // 另一个 owner 下同名的 fork，多了一个提交
-    const fork = makeUpstream(t, home, HISTORY, "demo");
-    addCommit(fork.work, home, {
-      date: "2025-11-20",
-      files: { "src/fork-only.js": "fork\n" },
-    });
-    git(["push", "-q", "upstream", "main"], { cwd: fork.work, home });
+  // 另一个 owner 下同名的 fork，多了一个提交
+  const fork = makeUpstream(t, home, HISTORY, "demo");
+  addCommit(fork.work, home, {
+    date: "2025-11-20",
+    files: { "src/fork-only.js": "fork\n" },
+  });
+  git(["push", "-q", "upstream", "main"], { cwd: fork.work, home });
 
-    const r = acquire({ home, url: fork.url, repoName: "demo" });
-    assert.equal(r.status, 0, r.stderr);
-    const dir = cacheDir(home, "demo");
-    // 预期：要么换目录、要么报错；实际：沿用 upstream 的缓存，fork 独有的文件不存在
-    assert.equal(
-      git(["remote", "get-url", "origin"], { cwd: dir, home }),
-      fork.url,
-      "缓存目录的 origin 仍是先前那个仓库，本次要分析的仓库根本没被拉下来",
-    );
-  },
-);
+  const r = acquire({ home, url: fork.url, repoName: "demo", owner: "forker" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "other-repo:demo--forker");
+  const forkDir = cacheDir(home, "demo--forker");
+  assert.equal(git(["remote", "get-url", "origin"], { cwd: forkDir, home }), fork.url);
+  assert.ok(existsSync(path.join(forkDir, "src/fork-only.js")), "fork 独有的文件没拉下来");
+  // 原来的上游缓存原样留着
+  assert.equal(git(["remote", "get-url", "origin"], { cwd: dir, home }), upstream.url);
+  assert.equal(head(dir, home), before, "上游缓存的 HEAD 被动过了");
+  assert.ok(!existsSync(path.join(dir, "src/fork-only.js")));
+});
 
-failing(
-  "Linux 上 `~/.Trash/` 不存在时，按写法 `mv` 旧缓存进 `~/.Trash/` 会把旧缓存改名成 ~/.Trash 本身",
-  (t) => {
-    const home = makeTempDir(t);
-    const up = makeUpstream(t, home, HISTORY);
-    assert.equal(acquire({ home, url: up.url, repoName: "demo" }).status, 0);
-    assert.match(skill, /旧目录收工时 `mv` 进 `~\/\.Trash\/`/u);
+test("同一个仓库换一种地址写法（带不带 .git、末尾斜杠、大小写）仍算同一个，照常刷新", (t) => {
+  const home = makeTempDir(t);
+  const up = makeUpstream(t, home, HISTORY, "demo");
+  assert.equal(acquire({ home, url: up.url, repoName: "demo" }).status, 0);
+  const variant = up.url.endsWith(".git") ? up.url.slice(0, -4) : `${up.url}/`;
+  const r = acquire({ home, url: variant, repoName: "demo" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "refreshed");
+});
 
-    const r = sh("mv ~/.cache/repo-insight/demo ~/.Trash/", { home });
-    assert.equal(r.status, 0, r.stderr);
-    // 预期：旧缓存成为回收站里的一个子目录 ~/.Trash/demo
-    assert.ok(
-      existsSync(path.join(home, ".Trash/demo")),
-      "~/.Trash 不存在时 mv 直接把 demo 改名成了 ~/.Trash（.git 就在 ~/.Trash 下面），下一个旧缓存会被塞进这个仓库里",
-    );
-  },
-);
+test("`~/.Trash/` 不存在时，照写法把旧缓存移进回收站，旧缓存成为回收站里的子目录", (t) => {
+  const home = makeTempDir(t);
+  const up = makeUpstream(t, home, HISTORY);
+  assert.equal(acquire({ home, url: up.url, repoName: "demo" }).status, 0);
+  assert.ok(!existsSync(path.join(home, ".Trash")));
+
+  const r = sh(acquisitionCommands().trash("~/.cache/repo-insight/demo"), { home });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(path.join(home, ".Trash/demo/.git")), "旧缓存应当是 ~/.Trash/demo");
+  assert.ok(!existsSync(path.join(home, ".Trash/.git")), "旧缓存被改名成了 ~/.Trash 本身");
+});

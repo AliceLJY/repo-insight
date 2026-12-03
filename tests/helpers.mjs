@@ -191,11 +191,24 @@ export function acquisitionCommands(markdown = readRepoFile(SKILL_PATH)) {
     markdown.indexOf("### 阶段 2"),
   );
   const clone = /`(git clone [^`]+)` 到 `~\/\.cache\/repo-insight\/\$\{REPO_NAME\}\/`/u.exec(section);
-  const refresh = /`(git -C ~\/\.cache\/repo-insight\/\$\{REPO_NAME\} [^`]+)`/u.exec(section);
+  const refresh = /`(git -C ~\/\.cache\/repo-insight\/\$\{REPO_NAME\} pull [^`]+)`/u.exec(section);
+  const origin = /`(git -C ~\/\.cache\/repo-insight\/\$\{REPO_NAME\} remote get-url origin)`/u.exec(section);
+  const otherRepo = /另 clone 到 `(~\/\.cache\/repo-insight\/\$\{REPO_NAME\}--\$\{OWNER\})\/?`/u.exec(section);
+  const trash = /`(mkdir -p ~\/\.Trash && mv )<旧目录> (~\/\.Trash\/)`/u.exec(section);
   const fallback = /clone 到新目录 `(~\/\.cache\/repo-insight\/\$\{REPO_NAME\}-[^`]+?)\/?`/u.exec(section);
   need(clone, "SKILL.md 阶段 1 找不到 clone 命令");
   need(refresh, "SKILL.md 阶段 1 找不到「缓存已存在」时的刷新命令");
   need(fallback, "SKILL.md 阶段 1 找不到刷新失败时的新目录写法");
-  return { clone: clone[1], refresh: refresh[1], fallback: fallback[1] };
+  need(origin, "SKILL.md 阶段 1 找不到核对缓存来源地址的命令");
+  need(otherRepo, "SKILL.md 阶段 1 找不到「不是同一个仓库」时的新目录写法");
+  need(trash, "SKILL.md 阶段 1 找不到旧目录进回收站的写法");
+  return {
+    clone: clone[1],
+    refresh: refresh[1],
+    fallback: fallback[1],
+    origin: origin[1],
+    otherRepo: otherRepo[1],
+    trash: (dir) => `${trash[1]}${dir} ${trash[2]}`,
+  };
 }
 
